@@ -1,0 +1,17 @@
+{
+  "name": "zoom-on-air-cloud-run",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turns Home Assistant lights on during Zoom calls, running on Cloud Run.",
+  "main": "src/server.js",
+  "scripts": {
+    "check:home-assistant": "node scripts/check-home-assistant.js",
+    "start": "node src/server.js",
+    "smoke:zoom": "node scripts/smoke-zoom.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT"
+}

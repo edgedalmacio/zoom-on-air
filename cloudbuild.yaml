@@ -1,0 +1,40 @@
+# Tests, builds and deploys the Cloud Run service. A failed step stops the rest.
+# Only the image changes: settings and secrets already on the service are kept.
+steps:
+  - id: test
+    name: node:24-bookworm-slim
+    dir: platforms/cloud-run
+    entrypoint: npm
+    args: [test]
+
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    dir: platforms/cloud-run
+    args: [build, -t, '${_IMAGE}:${COMMIT_SHA}', .]
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: [push, '${_IMAGE}:${COMMIT_SHA}']
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - services
+      - update
+      - ${_SERVICE}
+      - --image=${_IMAGE}:${COMMIT_SHA}
+      - --region=${_REGION}
+      - --project=${PROJECT_ID}
+
+substitutions:
+  _REGION: asia-southeast1
+  _SERVICE: zoom-on-air
+  _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/${_SERVICE}
+
+options:
+  dynamicSubstitutions: true
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 900s
