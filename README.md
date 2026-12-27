@@ -28,6 +28,24 @@ in the right place.
 | `In_Meeting`, `Presenting` | Home switch on | Work light on (in your chosen colour) | Everything off |
 | Anything else (`Available`, `In_Calendar_Event`, `Away`, …) | Everything off | Everything off | Everything off |
 
+## Alternatives
+
+[ha-zoom-automation](https://github.com/raman325/ha-zoom-automation) is a Home
+Assistant integration that also reacts to Zoom presence. **If you want the
+simplest setup, start there:** it runs inside Home Assistant and needs no cloud
+service.
+
+| | Zoom On Air | ha-zoom-automation |
+|---|---|---|
+| Runs on | Google Cloud Run | Home Assistant |
+| Choosing a light by location | Built in | Write your own automation |
+| Zoom events | Presence only | Any you subscribe to |
+| Zoom setup | Webhook secret | OAuth app and sign-in |
+| Late or out-of-order events | Ignored, using Zoom's event time | Corrected by polling Zoom, where the account allows it |
+
+This project suits you if you want the logic tested and deployed outside Home
+Assistant.
+
 ## What you need
 
 - **A Zoom Marketplace app** with an event subscription for
