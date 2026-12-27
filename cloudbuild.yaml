@@ -2,7 +2,7 @@
 # Only the image changes: settings and secrets already on the service are kept.
 steps:
   - id: test
-    name: node:24-bookworm-slim
+    name: node:26-bookworm-slim
     dir: platforms/cloud-run
     entrypoint: npm
     args: [test]
