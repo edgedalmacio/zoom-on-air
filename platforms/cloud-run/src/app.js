@@ -57,7 +57,13 @@ function createApp(config, options = {}) {
       return jsonResponse(200, { status: 'duplicate', event_ts: body.event_ts, previous: dedupe.previous });
     }
 
-    const result = await applyPresenceStatus(presenceStatus, homeAssistant);
+    let result;
+    try {
+      result = await applyPresenceStatus(presenceStatus, homeAssistant);
+    } catch (error) {
+      await releaseEvent(body, presenceStatus);
+      throw error;
+    }
     logWorkflowEvent(logger, {
       source: 'zoom',
       status: 'ok',
@@ -70,6 +76,25 @@ function createApp(config, options = {}) {
     return jsonResponse(200, { status: 'ok', source: 'zoom', presenceStatus, result });
   }
 
+  // The event is recorded before the lights change, so a failure has to undo that:
+  // otherwise Zoom's retry looks like a duplicate and the light stays wrong. Seen on
+  // 2026-12-07, when retries arriving five minutes after a failure were all dropped.
+  async function releaseEvent(body, presenceStatus) {
+    let released = false;
+    try {
+      released = await dedupeStore.release(config.dedupe.key, body.event_ts);
+    } catch (error) {
+      logger.log(`Could not release event ${body.event_ts} for retry: ${error.message}`);
+    }
+    logWorkflowEvent(logger, {
+      source: 'zoom',
+      status: 'failed',
+      event: body.event,
+      eventTs: body.event_ts,
+      presenceStatus,
+      willAcceptRetry: released,
+    });
+  }
 
   return {
     handleZoomRequest,

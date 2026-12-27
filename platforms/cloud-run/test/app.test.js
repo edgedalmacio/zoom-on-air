@@ -367,3 +367,83 @@ test('Zoom meeting status logs that an already-correct work light was skipped', 
   assert.deepEqual(logs[0].result, { action: 'work_on', skipped: true });
   assert.deepEqual(homeAssistant.actions, [['getPersonState'], ['workOn']]);
 });
+
+function presenceEvent(eventTs, presenceStatus) {
+  return signedZoomRequest({
+    event: 'user.presence_status_updated',
+    event_ts: eventTs,
+    payload: { object: { presence_status: presenceStatus } },
+  });
+}
+
+function flakyApp(state) {
+  const homeAssistant = new RecordingHomeAssistantClient(state);
+  const logs = [];
+  let failing = true;
+  for (const method of ['getPersonState', 'homeOff']) {
+    const original = homeAssistant[method].bind(homeAssistant);
+    homeAssistant[method] = async () => {
+      if (failing) throw new Error('fetch failed');
+      return original();
+    };
+  }
+  const app = createApp(baseConfig(), {
+    dedupe: { store: new MemoryDedupeStore() },
+    homeAssistant,
+    logger: { log: (line) => logs.push(line) },
+  });
+  return { app, homeAssistant, logs, recover: () => { failing = false; } };
+}
+
+for (const [presenceStatus, actions] of [
+  ['In_Meeting', [['getPersonState'], ['homeOn']]],
+  ['Available', [['homeOff'], ['workOff']]],
+]) {
+  test(`a ${presenceStatus} event that failed is applied when Zoom retries it`, async () => {
+    const { app, homeAssistant, logs, recover } = flakyApp('home');
+
+    await assert.rejects(app.handleZoomRequest(presenceEvent(10, presenceStatus)), /fetch failed/);
+    assert.equal(JSON.parse(logs[0]).status, 'failed');
+    assert.equal(JSON.parse(logs[0]).willAcceptRetry, true);
+
+    recover();
+    const retry = await app.handleZoomRequest(presenceEvent(10, presenceStatus));
+    assert.equal(JSON.parse(retry.body).status, 'ok');
+    assert.deepEqual(homeAssistant.actions, actions);
+
+    const repeat = await app.handleZoomRequest(presenceEvent(10, presenceStatus));
+    assert.equal(JSON.parse(repeat.body).status, 'duplicate');
+  });
+}
+
+test('a retry is still dropped when a newer event was applied after the failure', async () => {
+  const { app, homeAssistant, recover } = flakyApp('home');
+
+  await assert.rejects(app.handleZoomRequest(presenceEvent(10, 'In_Meeting')), /fetch failed/);
+  recover();
+  await app.handleZoomRequest(presenceEvent(11, 'Available'));
+  const retry = await app.handleZoomRequest(presenceEvent(10, 'In_Meeting'));
+
+  assert.equal(JSON.parse(retry.body).status, 'duplicate');
+  assert.deepEqual(homeAssistant.actions, [['homeOff'], ['workOff']]);
+});
+
+test('a failure still rejects events older than the one that failed', async () => {
+  const { app, recover } = flakyApp('home');
+
+  await assert.rejects(app.handleZoomRequest(presenceEvent(10, 'Available')), /fetch failed/);
+  recover();
+  const older = await app.handleZoomRequest(presenceEvent(9, 'In_Meeting'));
+
+  assert.equal(JSON.parse(older.body).status, 'duplicate');
+});
+
+test('a failed release does not hide the original error', async () => {
+  const homeAssistant = new RecordingHomeAssistantClient('home');
+  homeAssistant.homeOff = async () => { throw new Error('fetch failed'); };
+  const store = new MemoryDedupeStore();
+  store.release = async () => { throw new Error('store down'); };
+  const app = createApp(baseConfig(), { dedupe: { store }, homeAssistant, logger: { log() {} } });
+
+  await assert.rejects(app.handleZoomRequest(presenceEvent(10, 'Available')), /fetch failed/);
+});

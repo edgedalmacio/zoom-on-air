@@ -2,7 +2,10 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { FirestoreDedupeStore, isPreconditionFailure } = require('../src/dedupe');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { FileDedupeStore, FirestoreDedupeStore, isPreconditionFailure } = require('../src/dedupe');
 
 const UPDATE_TIME_ONE = '2026-08-24T03:44:23.065524Z';
 const UPDATE_TIME_TWO = '2026-08-24T03:44:23.264269Z';
@@ -31,7 +34,7 @@ function firestoreStub(responses) {
     if (String(url).startsWith('http://metadata.google.internal')) {
       return { ok: true, status: 200, json: async () => ({ access_token: 'token', expires_in: 3600 }) };
     }
-    calls.push({ url: String(url), method: options.method });
+    calls.push({ url: String(url), method: options.method, body: options.body });
     assert.ok(responses.length > 0, `unexpected extra request: ${options.method} ${url}`);
     return responses.shift();
   };
@@ -140,4 +143,37 @@ test('isPreconditionFailure separates a lost race from a malformed request', () 
   assert.equal(isPreconditionFailure(409, 'ABORTED'), true);
   assert.equal(isPreconditionFailure(400, 'invalid updateMask'), false);
   assert.equal(isPreconditionFailure(500, 'FAILED_PRECONDITION'), false);
+});
+
+test('release steps the stored value back, guarded by the document version', async () => {
+  const { calls, fetch } = firestoreStub([documentResponse(200, UPDATE_TIME_ONE), WRITE_OK]);
+
+  assert.equal(await store(fetch).release('presence-status', 200), true);
+  assert.equal(JSON.parse(writes(calls)[0].body).fields.value.doubleValue, 199);
+  assert.ok(writes(calls)[0].url.includes(`currentDocument.updateTime=${encodeURIComponent(UPDATE_TIME_ONE)}`));
+});
+
+test('release leaves a newer event alone', async () => {
+  const { calls, fetch } = firestoreStub([documentResponse(300, UPDATE_TIME_ONE)]);
+
+  assert.equal(await store(fetch).release('presence-status', 200), false);
+  assert.equal(writes(calls).length, 0);
+});
+
+test('release gives way to a newer event that lands during the write', async () => {
+  const { calls, fetch } = firestoreStub([documentResponse(200, UPDATE_TIME_ONE), PRECONDITION_FAILED]);
+
+  assert.equal(await store(fetch).release('presence-status', 200), false);
+  assert.equal(writes(calls).length, 1);
+});
+
+test('the file store accepts a released event again', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zoom-on-air-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fileStore = new FileDedupeStore(path.join(dir, 'dedupe.json'));
+
+  assert.equal((await fileStore.rememberIfNew('k', 10)).process, true);
+  assert.equal((await fileStore.rememberIfNew('k', 10)).process, false);
+  assert.equal(await fileStore.release('k', 10), true);
+  assert.equal((await fileStore.rememberIfNew('k', 10)).process, true);
 });

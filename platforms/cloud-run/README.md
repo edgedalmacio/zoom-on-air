@@ -65,7 +65,8 @@ Use Firestore on Cloud Run if the service may scale beyond one instance. With
 ## Logging
 
 Each event emits one structured JSON line with `component: "presence-workflow"`
-and a `status` of `ok`, `duplicate`, `ignored` or `rejected`.
+and a `status` of `ok`, `duplicate`, `ignored`, `rejected` or `failed`. A `failed`
+event was not applied; `willAcceptRetry` says whether Zoom's retry will be.
 
 `result.action` records which branch ran (`home_on`, `work_on` or `off`). The
 person's location is deliberately not logged; the raw state is kept, as

@@ -73,6 +73,10 @@ app's event subscription at the service.
 | `cloudbuild.yaml` | Tests, builds and deploys on each push to `main` |
 | `docs/deployments.md` | Operating notes: checks, logs, rollback and behaviour |
 
+## Disclaimer
+
+Not affiliated with or endorsed by Zoom.
+
 ## License
 
 [MIT](LICENSE)

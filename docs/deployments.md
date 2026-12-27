@@ -75,4 +75,5 @@ gcloud run services update-traffic zoom-on-air --project "$PROJECT_ID" --region 
   the next `In_Meeting`/`Presenting` event.
 - **Dedupe.** The latest Zoom `event_ts` is stored in Firestore with a
   compare-and-set write, so a late or concurrent older event cannot override a
-  newer one.
+  newer one. If Home Assistant cannot be reached, the event is released again so
+  that Zoom's retry, about five minutes later, is applied instead of dropped.

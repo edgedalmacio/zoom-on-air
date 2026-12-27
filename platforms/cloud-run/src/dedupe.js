@@ -28,6 +28,17 @@ class MemoryDedupeStore {
       },
     });
   }
+
+  async release(key, value) {
+    return releaseInObject({
+      values: Object.fromEntries(this.values.entries()),
+      key,
+      value,
+      write: (next) => {
+        this.values = new Map(Object.entries(next));
+      },
+    });
+  }
 }
 
 class FileDedupeStore {
@@ -39,6 +50,15 @@ class FileDedupeStore {
     const values = this.readValues();
     return rememberInObject({
       values,
+      key,
+      value,
+      write: (next) => this.writeValues(next),
+    });
+  }
+
+  async release(key, value) {
+    return releaseInObject({
+      values: this.readValues(),
       key,
       value,
       write: (next) => this.writeValues(next),
@@ -98,6 +118,17 @@ class FirestoreDedupeStore {
     }
 
     throw new Error(`Firestore dedupe compare-and-set for ${key} lost ${DEDUPE_CAS_ATTEMPTS} races.`);
+  }
+
+  // Lets a failed event be delivered again. A no-op when a newer event has been
+  // recorded since, including one that lands between the read and the write.
+  async release(key, value) {
+    const numericValue = Number(value);
+    if (!Number.isFinite(numericValue)) return true;
+
+    const current = await this.readDocument(key);
+    if (current.value !== numericValue) return false;
+    return this.writeValue(key, releasedValue(numericValue), current);
   }
 
   async readDocument(key) {
@@ -193,6 +224,20 @@ function rememberInObject({ values, key, value, write }) {
   const next = { ...values, [key]: numericValue };
   write(next);
   return { process: true, value: numericValue, previous, skipped: false };
+}
+
+// Stepping back by one, rather than to the previous value, accepts the same event
+// again while still rejecting anything older than it.
+function releasedValue(numericValue) {
+  return numericValue - 1;
+}
+
+function releaseInObject({ values, key, value, write }) {
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue)) return true;
+  if (values[key] == null || Number(values[key]) !== numericValue) return false;
+  write({ ...values, [key]: releasedValue(numericValue) });
+  return true;
 }
 
 module.exports = {
